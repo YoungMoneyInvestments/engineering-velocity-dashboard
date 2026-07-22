@@ -42,9 +42,9 @@ def compute_effectiveness_index(
         "consistency": 0.15,
     }
     refs = {
-        "pdi_ref": 8.0,
-        "dcos_per_k_ref": 1500.0,
-        "cos_ref": 800.0,
+        "pdi_ref": 16.0,  # multi-system production depth stretch target
+        "dcos_per_k_ref": 8000.0,  # exceptional depth-adjusted leverage
+        "cos_ref": 1200.0,  # very high shipping quarter
     }
 
     if not months:

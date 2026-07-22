@@ -120,12 +120,12 @@ EI = 100 × clip01(
 
 Where:
 
-- `depth_growth_norm` = `log1p(PDI_latest) / log1p(PDI_ref)` clipped, with `PDI_ref` default 8.0 (ambitious multi-system depth)  
-- `leverage_norm` = `log1p(mean DCOS/$1k) / log1p(1500)` clipped (≈ strong Apr–May-class leverage as reference)  
-- `shipping_norm` = `mean COS / 800` clipped  
+- `depth_growth_norm` = `log1p(PDI_latest) / log1p(PDI_ref)` clipped, with `PDI_ref` default **16.0**  
+- `leverage_norm` = `log1p(mean DCOS/$1k) / log1p(8000)` clipped  
+- `shipping_norm` = `mean COS / 1200` clipped  
 - `consistency_norm` = mean `active_days / days_in_month`
 
-**Printed on every report.** Fork and change weights — but publish your weights if you claim a score.
+Scores in the **80s** are strong; **90+** is exceptional under these references. Fork and change weights/refs — but publish them if you claim a score.
 
 ---
 
