@@ -1,6 +1,7 @@
-# Engineering Velocity Dashboard
+# AI-Native Engineering Scorecard
 #
 # Copy to config.yaml and edit. Never commit config.yaml (gitignored).
+# See METHODOLOGY.md for metric definitions.
 #
 # Paths may be absolute or relative to this config file's directory.
 

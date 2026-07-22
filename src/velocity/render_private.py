@@ -20,6 +20,7 @@ def render_private(
     defs = metrics["definitions"]
     depth = metrics.get("depth") or {}
     depth_sum = depth.get("summary") or {}
+    ei = metrics.get("effectiveness_index") or {}
 
     def img(key: str) -> str:
         if key not in charts:
@@ -112,23 +113,24 @@ def render_private(
 </head>
 <body>
 <header>
-  <h1>Engineering Velocity Dashboard</h1>
-  <p>Private. Generated {html.escape(metrics.get('generated_at',''))} ·
+  <h1>AI-Native Engineering Scorecard</h1>
+  <p>Private · Methodology v{html.escape(str(metrics.get('methodology_version','0.1')))} ·
+     Generated {html.escape(metrics.get('generated_at',''))} ·
      Window {html.escape(str(cons.get('date_start')))} → {html.escape(str(cons.get('date_end')))} ·
      {cons.get('total_commits',0):,} commits across {cons.get('total_active_days',0)} active days.</p>
 </header>
 <main>
   <div class="grid">
+    <div class="card"><div class="label">Effectiveness Index</div>
+      <div class="value">{ei.get('score', '—')}</div>
+      <div class="sub">0–100 · {', '.join(ei.get('window_months') or [])} · see METHODOLOGY.md</div></div>
     <div class="card"><div class="label">Project Depth Index</div>
       <div class="value">{depth_sum.get('latest_depth_index', '—')}×</div>
-      <div class="sub">vs {depth_sum.get('baseline_month','baseline')} · {depth_sum.get('depth_multiple_vs_baseline')}× deeper systems</div></div>
-    <div class="card"><div class="label">Peak COS / $1k (API-eq)</div>
-      <div class="value">{_peak_leverage(monthly, 'cos_per_k_usd')}</div>
-      <div class="sub">Raw shipping leverage</div></div>
+      <div class="sub">vs {depth_sum.get('baseline_month','baseline')} · {depth_sum.get('depth_multiple_vs_baseline')}× deeper</div></div>
     <div class="card"><div class="label">Peak DCOS / $1k</div>
       <div class="value">{_peak_leverage(monthly, 'dcos_per_k_usd')}</div>
-      <div class="sub">Depth-adjusted (harder systems count more)</div></div>
-    <div class="card"><div class="label">Last-quarter FTE equivalent</div>
+      <div class="sub">Depth-adjusted leverage (raw peak {_peak_leverage(monthly, 'cos_per_k_usd')})</div></div>
+    <div class="card"><div class="label">Human-equivalent FTE</div>
       <div class="value">{human.get('fte_blended','—')}</div>
       <div class="sub">Range {human.get('range_low')}–{human.get('range_high')} · {', '.join(human.get('quarter_months') or [])}</div></div>
   </div>

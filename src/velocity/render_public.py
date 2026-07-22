@@ -39,6 +39,7 @@ def render_public(
     reliable = [m for m in monthly if m.get("cos_per_k_usd") is not None]
     depth = metrics.get("depth") or {}
     depth_sum = depth.get("summary") or {}
+    ei = metrics.get("effectiveness_index") or {}
 
     # Anonymize ledger
     public_ledger = []
@@ -58,13 +59,18 @@ def render_public(
 
     # Evidence packet (numbers only, no paths/secrets)
     evidence = {
-        "title": "AI-Augmented Engineering Velocity — Evidence Packet",
+        "title": "AI-Native Engineering Scorecard — Evidence Packet",
+        "methodology_version": metrics.get("methodology_version", "0.1"),
+        "product": metrics.get("product", "AI-Native Engineering Scorecard"),
         "generated_at": metrics.get("generated_at"),
         "disclaimer": (
             "Anonymized. API-equivalent costs from local session metering (CodeBurn). "
             "Cash subscription costs are modeled, not invoice extracts. "
-            "Feature Points use commit-subject heuristics. No source code included."
+            "Feature Points use commit-subject heuristics. No source code included. "
+            "Methodology: open AI-Native Engineering Scorecard v"
+            + str(metrics.get("methodology_version", "0.1"))
         ),
+        "effectiveness_index": ei,
         "definitions": metrics["definitions"],
         "consistency": {
             "active_days": metrics["consistency"]["total_active_days"],
@@ -134,7 +140,7 @@ def render_public(
         "shipping_ledger_anonymized": public_ledger[:80],
         "jevons_paradox": JEVONS_PUBLIC,
         "capability_frontier": CAPABILITY_PUBLIC,
-        "headline_findings": _headlines(reliable, human, depth_sum),
+        "headline_findings": _headlines(reliable, human, depth_sum, ei),
     }
 
     def img(key: str) -> str:
@@ -225,24 +231,23 @@ def render_public(
 </head>
 <body>
 <div class="wrap">
-  <div class="eyebrow">Anonymized evidence · AI-augmented engineering</div>
-  <h1>Solo operator velocity — deeper systems, measurable leverage</h1>
+  <div class="eyebrow">Open methodology · AI-Native Engineering Scorecard v{html.escape(str(metrics.get('methodology_version','0.1')))}</div>
+  <h1>AI-native engineering — measured</h1>
   <p class="lede">
-    Not just more commits: systems that were not feasible at this depth before.
-    This packet tracks shipping leverage <em>and</em> project depth so complexity
-    counts in the ROI story.
+    An open scorecard for shipping rate, system depth, and token/dollar leverage.
+    Skill shows up in the curve: raising depth without letting leverage collapse.
   </p>
 
   <div class="stats">
-    <div class="stat"><span>Project depth vs early baseline</span>
+    <div class="stat"><span>Effectiveness Index (0–100)</span>
+      <b>{ei.get('score', '—')}</b>
+      <span>{', '.join(ei.get('window_months') or [])} · weights disclosed in methodology</span></div>
+    <div class="stat"><span>Project depth vs baseline</span>
       <b>{depth_sum.get('latest_depth_index', '—')}×</b>
       <span>{depth_sum.get('depth_multiple_vs_baseline')}× deeper · {depth_sum.get('baseline_month')}→{depth_sum.get('latest_month')}</span></div>
-    <div class="stat"><span>Human-equivalent (last quarter)</span>
+    <div class="stat"><span>Human-equivalent (model)</span>
       <b>{human.get('fte_blended')} FTE</b>
-      <span>Range {human.get('range_low')}–{human.get('range_high')} seniors</span></div>
-    <div class="stat"><span>Peak depth-adjusted leverage</span>
-      <b>{_peak(reliable, 'dcos_per_k_usd')} DCOS/$1k</b>
-      <span>Raw peak {_peak(reliable, 'cos_per_k_usd')} COS/$1k</span></div>
+      <span>Range {human.get('range_low')}–{human.get('range_high')} · depth-adj peak {_peak(reliable, 'dcos_per_k_usd')} DCOS/$1k</span></div>
   </div>
 
   <div class="panel">
@@ -324,8 +329,12 @@ def _peak(rows: list[dict], key: str) -> str:
     return f"{val:g}" if val is not None else "—"
 
 
-def _headlines(reliable: list[dict], human: dict, depth_sum: dict) -> list[str]:
+def _headlines(reliable: list[dict], human: dict, depth_sum: dict, ei: dict | None = None) -> list[str]:
+    ei = ei or {}
     out = [
+        f"AI-Native Engineering Scorecard methodology v{ei.get('methodology_version', '0.1')}.",
+        f"Effectiveness Index: {ei.get('score')} / 100 "
+        f"({', '.join(ei.get('window_months') or [])}).",
         f"Project Depth Index {depth_sum.get('latest_depth_index')}× vs baseline "
         f"{depth_sum.get('baseline_month')} ({depth_sum.get('depth_multiple_vs_baseline')}× deeper systems).",
         f"Last-quarter blended human-equivalent: {human.get('fte_blended')} senior FTE "

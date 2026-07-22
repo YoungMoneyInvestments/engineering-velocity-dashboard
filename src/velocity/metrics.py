@@ -11,6 +11,7 @@ from typing import Any
 from velocity import config as cfg
 from velocity.collect_git import feature_points_for_counts
 from velocity.depth import build_depth_series
+from velocity.effectiveness import compute_effectiveness_index
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -156,6 +157,7 @@ def build_metrics() -> dict[str, Any]:
 
     # Human-equivalent for last complete-ish quarter
     human = estimate_human_equivalent(months_out)
+    effectiveness = compute_effectiveness_index(months_out)
 
     # Consistency summary
     consistency = {
@@ -170,6 +172,8 @@ def build_metrics() -> dict[str, Any]:
 
     payload = {
         "generated_at": datetime.utcnow().isoformat() + "Z",
+        "methodology_version": "0.1",
+        "product": "AI-Native Engineering Scorecard",
         "definitions": {
             "FP": "1.0*feat + 0.75*refactor + 0.5*test + 0.35*fix + 0.2*docs + 0.05*(chore|other) on core repos",
             "NNM": "max(0,d_py)+max(0,d_ts)+0.5*max(0,d_tests) across architecture repos",
@@ -177,6 +181,7 @@ def build_metrics() -> dict[str, Any]:
             "COS": "FP + 0.15*NNM + 2.0*PSI",
             "PDI": depth.get("definition"),
             "DCOS": "COS × depth_index — complexity-adjusted output (capability frontier)",
+            "EI": effectiveness.get("method"),
             "tokens": "API-eq billable = input+output+cacheWrite (excludes cacheRead)",
             "dollars": "CodeBurn API list-price equivalent USD (not cash subscription)",
             "framing": (
@@ -190,6 +195,7 @@ def build_metrics() -> dict[str, Any]:
         "depth": depth,
         "consistency": consistency,
         "human_equivalent": human,
+        "effectiveness_index": effectiveness,
         "ai_overview": ai.get("overview"),
         "assumptions": cfg.HUMAN_ASSUMPTIONS,
     }
@@ -287,7 +293,10 @@ def merge_psi_into_metrics(ledger: dict[str, Any]) -> dict[str, Any]:
             round(row["dcos"] / (cost / 1000), 2) if cost >= 1 and not gap else None
         )
     metrics["human_equivalent"] = estimate_human_equivalent(metrics["monthly"])
+    metrics["effectiveness_index"] = compute_effectiveness_index(metrics["monthly"])
     metrics["generated_at"] = datetime.utcnow().isoformat() + "Z"
+    metrics["methodology_version"] = "0.1"
+    metrics["product"] = "AI-Native Engineering Scorecard"
     (cfg.DATA_PROCESSED / "metrics.json").write_text(json.dumps(metrics, indent=2, default=_ser))
     return metrics
 
