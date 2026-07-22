@@ -1,29 +1,47 @@
 """AI-Native Engineering Effectiveness Index (0–100)."""
 from __future__ import annotations
 
+import calendar
 import math
+from datetime import date
 from typing import Any
+
+DEFAULT_WEIGHTS = {
+    "depth_growth": 0.35,
+    "leverage": 0.30,
+    "shipping": 0.20,
+    "consistency": 0.15,
+}
+DEFAULT_REFS = {
+    "pdi_ref": 16.0,  # multi-system production depth stretch target
+    "dcos_per_k_ref": 8000.0,  # exceptional depth-adjusted leverage
+    "cos_ref": 1200.0,  # very high shipping quarter
+}
 
 
 def _clip01(x: float) -> float:
     return max(0.0, min(1.0, x))
 
 
-def _days_in_month(month: str) -> int:
-    from datetime import datetime
-
+def days_in_month(month: str) -> int:
     y, m = map(int, month.split("-"))
-    if m == 12:
-        nxt = datetime(y + 1, 1, 1)
-    else:
-        nxt = datetime(y, m + 1, 1)
-    return (nxt - datetime(y, m, 1)).days
+    return calendar.monthrange(y, m)[1]
+
+
+def effective_days_in_month(month: str, today: date | None = None) -> int:
+    """Calendar days for closed months; days elapsed for the in-progress month."""
+    today = today or date.today()
+    if month == f"{today.year:04d}-{today.month:02d}":
+        return today.day
+    return days_in_month(month)
 
 
 def compute_effectiveness_index(
     months: list[dict[str, Any]],
     *,
     window: int = 3,
+    weights: dict[str, float] | None = None,
+    refs: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """
     Transparent 0–100 score for the last `window` months.
@@ -35,17 +53,10 @@ def compute_effectiveness_index(
       + 0.15 * consistency_norm
     )
     """
-    weights = {
-        "depth_growth": 0.35,
-        "leverage": 0.30,
-        "shipping": 0.20,
-        "consistency": 0.15,
-    }
-    refs = {
-        "pdi_ref": 16.0,  # multi-system production depth stretch target
-        "dcos_per_k_ref": 8000.0,  # exceptional depth-adjusted leverage
-        "cos_ref": 1200.0,  # very high shipping quarter
-    }
+    if window <= 0:
+        raise ValueError(f"window must be >= 1, got {window}")
+    weights = {**DEFAULT_WEIGHTS, **(weights or {})}
+    refs = {**DEFAULT_REFS, **(refs or {})}
 
     if not months:
         return {"error": "no months", "weights": weights, "references": refs}
@@ -53,10 +64,12 @@ def compute_effectiveness_index(
     recent = months[-window:]
     usable = [m for m in recent if not m.get("cost_logging_gap")]
 
-    # Depth: prefer latest available PDI in window
-    pdis = [float(m.get("depth_index") or 0) for m in recent if m.get("depth_index")]
-    pdi_latest = pdis[-1] if pdis else 1.0
-    depth_growth_norm = _clip01(math.log1p(pdi_latest) / math.log1p(refs["pdi_ref"]))
+    # Depth: latest available PDI in window; no depth data at all scores 0.
+    pdis = [float(m["depth_index"]) for m in recent if m.get("depth_index") is not None]
+    pdi_latest = pdis[-1] if pdis else None
+    depth_growth_norm = (
+        _clip01(math.log1p(pdi_latest) / math.log1p(refs["pdi_ref"])) if pdis else 0.0
+    )
 
     # Leverage: mean DCOS/$1k if present else COS/$1k
     lev_vals = []
@@ -74,10 +87,13 @@ def compute_effectiveness_index(
     mean_cos = sum(cos_vals) / len(cos_vals) if cos_vals else 0.0
     shipping_norm = _clip01(mean_cos / refs["cos_ref"])
 
-    # Consistency: active days / calendar days
+    # Consistency: active days / elapsed calendar days (partial month not penalized)
     cons_vals = []
     for m in recent:
-        dim = _days_in_month(m["month"])
+        try:
+            dim = effective_days_in_month(m["month"])
+        except (KeyError, ValueError, AttributeError):
+            continue
         cons_vals.append(float(m.get("active_days") or 0) / max(dim, 1))
     mean_cons = sum(cons_vals) / len(cons_vals) if cons_vals else 0.0
     consistency_norm = _clip01(mean_cons)
@@ -97,7 +113,7 @@ def compute_effectiveness_index(
             "leverage_norm": round(leverage_norm, 3),
             "shipping_norm": round(shipping_norm, 3),
             "consistency_norm": round(consistency_norm, 3),
-            "pdi_latest": round(pdi_latest, 3),
+            "pdi_latest": round(pdi_latest, 3) if pdi_latest is not None else None,
             "mean_dcos_or_cos_per_k": round(mean_lev, 2),
             "mean_cos": round(mean_cos, 1),
             "mean_active_day_fraction": round(mean_cons, 3),

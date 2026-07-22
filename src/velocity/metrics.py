@@ -2,25 +2,40 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from velocity import config as cfg
+from velocity.collect_ai import empty_payload as _empty_ai
 from velocity.collect_git import feature_points_for_counts
 from velocity.depth import build_depth_series
-from velocity.effectiveness import compute_effectiveness_index
+from velocity.effectiveness import compute_effectiveness_index, effective_days_in_month
 
 
 def _load(name: str) -> dict[str, Any]:
     return json.loads((cfg.DATA_RAW / name).read_text())
 
 
+def _compute_ei(months: list[dict[str, Any]]) -> dict[str, Any]:
+    e = cfg.EFFECTIVENESS
+    return compute_effectiveness_index(
+        months,
+        window=int(e.get("window") or 3),
+        weights=e.get("weights"),
+        refs=e.get("refs"),
+    )
+
+
 def build_metrics() -> dict[str, Any]:
     git = _load("git_commits.json")
-    ai = _load("codeburn.json")
+    # codeburn is optional (--skip-codeburn / binary absent): degrade, don't crash.
+    ai = (
+        _load("codeburn.json")
+        if (cfg.DATA_RAW / "codeburn.json").is_file()
+        else _empty_ai()
+    )
     arch = _load("architecture.json")
 
     # --- Daily velocity ---
@@ -106,8 +121,9 @@ def build_metrics() -> dict[str, Any]:
         depth_index = float(drow.get("depth_index") or 1.0)
         # Depth-weighted output: same shipping activity on a deeper system counts more.
         dcos = cos * depth_index
-        cost_gap = (cost < 100 and m["commits"] > 400) or (
-            cost < 200 and m["commits"] > 2000
+        cost_gap = any(
+            cost < max_cost and m["commits"] > min_commits
+            for max_cost, min_commits in cfg.COST_GAP_RULES
         )
 
         row = {
@@ -120,7 +136,9 @@ def build_metrics() -> dict[str, Any]:
             "active_days": len(m["active_days"]),
             "repos_touched": len(m["repos"]),
             "repos": sorted(m["repos"]),
-            "consistency_pct": round(100.0 * len(m["active_days"]) / _days_in_month(month), 1),
+            "consistency_pct": round(
+                100.0 * len(m["active_days"]) / max(effective_days_in_month(month), 1), 1
+            ),
             "core_commits": core.get("commits", 0),
             "fp": round(fp, 1),
             "nnm": round(nnm, 1),
@@ -139,15 +157,15 @@ def build_metrics() -> dict[str, Any]:
             "oneshot_pct": ai_m.get("oneshot_pct"),
             "cost_logging_gap": cost_gap,
             "cos_per_m_tok": round(cos / (tokens / 1_000_000), 2)
-            if tokens >= 1_000_000 and not cost_gap
+            if tokens >= cfg.MIN_TOKENS_FOR_RATIO and not cost_gap
             else None,
             "fp_per_m_tok": round(fp / (tokens / 1_000_000), 2)
-            if tokens >= 1_000_000 and not cost_gap
+            if tokens >= cfg.MIN_TOKENS_FOR_RATIO and not cost_gap
             else None,
             "cos_per_k_usd": round(cos / (cost / 1000), 2) if cost >= 1 and not cost_gap else None,
             "fp_per_k_usd": round(fp / (cost / 1000), 2) if cost >= 1 and not cost_gap else None,
             "dcos_per_m_tok": round(dcos / (tokens / 1_000_000), 2)
-            if tokens >= 1_000_000 and not cost_gap
+            if tokens >= cfg.MIN_TOKENS_FOR_RATIO and not cost_gap
             else None,
             "dcos_per_k_usd": round(dcos / (cost / 1000), 2)
             if cost >= 1 and not cost_gap
@@ -157,7 +175,7 @@ def build_metrics() -> dict[str, Any]:
 
     # Human-equivalent for last complete-ish quarter
     human = estimate_human_equivalent(months_out)
-    effectiveness = compute_effectiveness_index(months_out)
+    effectiveness = _compute_ei(months_out)
 
     # Consistency summary
     consistency = {
@@ -171,7 +189,7 @@ def build_metrics() -> dict[str, Any]:
     }
 
     payload = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "methodology_version": "0.1",
         "product": "AI-Native Engineering Scorecard",
         "definitions": {
@@ -209,10 +227,12 @@ def estimate_human_equivalent(months: list[dict[str, Any]]) -> dict[str, Any]:
     a = cfg.HUMAN_ASSUMPTIONS
     cash = float(os.environ.get("VELOCITY_CASH_USD_MONTH", a["cash_subscription_usd_month"]))
 
-    # Last 3 months with data ending at latest month
+    # Last 3 complete months (the in-progress month would understate the average)
     if not months:
         return {"error": "no months"}
-    recent = months[-3:]
+    current = date.today().strftime("%Y-%m")
+    complete = [m for m in months if m["month"] < current] or months
+    recent = complete[-3:]
     q_fp = sum(m["fp"] for m in recent)
     q_commits = sum(m["commits"] for m in recent)
     q_nnm = sum(m["nnm"] for m in recent)
@@ -231,7 +251,8 @@ def estimate_human_equivalent(months: list[dict[str, Any]]) -> dict[str, Any]:
 
     salary_month = a["senior_fully_loaded_usd_year"] / 12
     team_cost = blended * salary_month
-    api_roi = (team_cost * n_months) / max(q_cost, 1)
+    # No metered cost data → ROI is unknowable, not astronomical.
+    api_roi = round((team_cost * n_months) / q_cost, 1) if q_cost >= 1 else None
     cash_roi = (team_cost * n_months) / max(cash * n_months, 1)
 
     return {
@@ -249,7 +270,7 @@ def estimate_human_equivalent(months: list[dict[str, Any]]) -> dict[str, Any]:
         "range_low": round(min(fp_fte, nnm_fte), 2),
         "range_high": round(upper, 2),
         "implied_team_monthly_cost_usd": round(team_cost, 0),
-        "api_eq_roi_multiple": round(api_roi, 1),
+        "api_eq_roi_multiple": api_roi,
         "cash_roi_multiple": round(cash_roi, 1),
         "cash_subscription_assumed_usd": cash,
         "assumptions": a,
@@ -268,7 +289,9 @@ def merge_psi_into_metrics(ledger: dict[str, Any]) -> dict[str, Any]:
     for row in metrics["monthly"]:
         psi_row = by_month.get(row["month"])
         if not psi_row:
+            row["psi_source"] = "placeholder"  # published PSI definition needs ledger data
             continue
+        row["psi_source"] = "ledger"
         row["psi"] = round(psi_row["psi"], 1)
         row["cos"] = round(row["fp"] + 0.15 * row["nnm"] + 2.0 * row["psi"], 1)
         depth_index = float(row.get("depth_index") or 1.0)
@@ -278,7 +301,7 @@ def merge_psi_into_metrics(ledger: dict[str, Any]) -> dict[str, Any]:
         gap = row["cost_logging_gap"]
         row["cos_per_m_tok"] = (
             round(row["cos"] / (tokens / 1_000_000), 2)
-            if tokens >= 1_000_000 and not gap
+            if tokens >= cfg.MIN_TOKENS_FOR_RATIO and not gap
             else None
         )
         row["cos_per_k_usd"] = (
@@ -286,28 +309,19 @@ def merge_psi_into_metrics(ledger: dict[str, Any]) -> dict[str, Any]:
         )
         row["dcos_per_m_tok"] = (
             round(row["dcos"] / (tokens / 1_000_000), 2)
-            if tokens >= 1_000_000 and not gap
+            if tokens >= cfg.MIN_TOKENS_FOR_RATIO and not gap
             else None
         )
         row["dcos_per_k_usd"] = (
             round(row["dcos"] / (cost / 1000), 2) if cost >= 1 and not gap else None
         )
     metrics["human_equivalent"] = estimate_human_equivalent(metrics["monthly"])
-    metrics["effectiveness_index"] = compute_effectiveness_index(metrics["monthly"])
-    metrics["generated_at"] = datetime.utcnow().isoformat() + "Z"
+    metrics["effectiveness_index"] = _compute_ei(metrics["monthly"])
+    metrics["generated_at"] = datetime.now(timezone.utc).isoformat()
     metrics["methodology_version"] = "0.1"
     metrics["product"] = "AI-Native Engineering Scorecard"
     (cfg.DATA_PROCESSED / "metrics.json").write_text(json.dumps(metrics, indent=2, default=_ser))
     return metrics
-
-
-def _days_in_month(month: str) -> int:
-    y, m = map(int, month.split("-"))
-    if m == 12:
-        nxt = datetime(y + 1, 1, 1)
-    else:
-        nxt = datetime(y, m + 1, 1)
-    return (nxt - datetime(y, m, 1)).days
 
 
 def _ser(obj: Any) -> Any:

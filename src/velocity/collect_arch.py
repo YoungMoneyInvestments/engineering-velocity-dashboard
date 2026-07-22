@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from velocity import config as cfg
 
+_TEST_FILE = re.compile(r"(^|/)(test_[^/]*|[^/]*_test)\.(py|ts|tsx|js|go|rs)$|(^|/)tests?/[^/]*\.(py|ts|tsx|js|go|rs)$")
+
 PATTERNS: dict[str, Callable[[str], bool]] = {
     "py": lambda f: f.endswith(".py"),
     "ts_tsx": lambda f: f.endswith((".ts", ".tsx")),
-    "tests": lambda f: ("test" in f.lower() and f.endswith(".py")) or "/tests/" in f,
+    "tests": lambda f: bool(_TEST_FILE.search(f)),
     "workflows": lambda f: f.startswith(".github/workflows/")
     and f.endswith((".yml", ".yaml")),
     "docs": lambda f: f.endswith(".md"),
@@ -21,11 +24,15 @@ PATTERNS: dict[str, Callable[[str], bool]] = {
 
 
 def _month_end_commits(repo: Path, since: str) -> dict[str, str]:
-    out = subprocess.check_output(
-        ["git", "-C", str(repo), "log", f"--since={since}", "--format=%H %aI", "--reverse"],
-        text=True,
-        stderr=subprocess.DEVNULL,
-    )
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(repo), "log", f"--since={since}", "--format=%H %aI", "--reverse"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=120,
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        return {}
     last: dict[str, str] = {}
     for line in out.splitlines():
         h, iso = line.split(" ", 1)
@@ -67,7 +74,7 @@ def collect_architecture() -> dict[str, Any]:
         for name in series:
             snap = series[name].get(month)
             if not snap:
-                earlier = [m for m in series[name] if m <= month]
+                earlier = sorted(m for m in series[name] if m <= month)
                 if earlier:
                     snap = series[name][earlier[-1]]
                 else:
@@ -81,7 +88,7 @@ def collect_architecture() -> dict[str, Any]:
         prev_totals = totals
 
     payload = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "series": series,
         "deltas": deltas,
     }

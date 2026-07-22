@@ -37,7 +37,7 @@ def _style(ax, title: str) -> None:
     ax.grid(axis="y", color="#292524", linewidth=0.8)
 
 
-def generate_all_charts(metrics: dict[str, Any], public: bool = False) -> dict[str, str]:
+def generate_all_charts(metrics: dict[str, Any]) -> dict[str, str]:
     """Return map of chart_id -> base64 PNG."""
     daily = metrics["daily"]
     monthly = metrics["monthly"]
@@ -53,7 +53,7 @@ def generate_all_charts(metrics: dict[str, Any], public: bool = False) -> dict[s
     step = max(len(dates) // 8, 1)
     ax.set_xticks(range(0, len(dates), step))
     ax.set_xticklabels([dates[i][5:] for i in range(0, len(dates), step)], rotation=0)
-    _style(ax, "Commits / day" + (" (anonymized portfolio)" if public else ""))
+    _style(ax, "Commits / day (portfolio)")
     ax.set_ylabel("Commits", color="#a8a29e")
     _, b64 = _save(fig, "commits_daily.png")
     charts["commits_daily"] = b64
@@ -61,7 +61,7 @@ def generate_all_charts(metrics: dict[str, Any], public: bool = False) -> dict[s
     # 2) Monthly consistency (active days + commits)
     fig, ax1 = plt.subplots(figsize=(9, 3.4))
     fig.patch.set_facecolor("#0c0c0c")
-    months = [m["month"] for m in monthly if m["month"] >= "2025-11"]
+    months = [m["month"] for m in monthly if m["month"] >= cfg.BASELINE_MONTH]
     act = [next(x["active_days"] for x in monthly if x["month"] == mo) for mo in months]
     com = [next(x["commits"] for x in monthly if x["month"] == mo) for mo in months]
     x = np.arange(len(months))
@@ -98,7 +98,9 @@ def generate_all_charts(metrics: dict[str, Any], public: bool = False) -> dict[s
     reliable = [
         m
         for m in monthly
-        if m.get("cos_per_k_usd") is not None and not m.get("cost_logging_gap")
+        if m["month"] >= cfg.BASELINE_MONTH
+        and m.get("cos_per_k_usd") is not None
+        and not m.get("cost_logging_gap")
     ]
     if reliable:
         fig, ax = plt.subplots(figsize=(9, 3.6))
@@ -137,7 +139,7 @@ def generate_all_charts(metrics: dict[str, Any], public: bool = False) -> dict[s
         fig, ax = plt.subplots(figsize=(9, 3.6))
         fig.patch.set_facecolor("#0c0c0c")
         # Prefer full monthly depth series when available
-        depth_months = [m for m in monthly if m["month"] >= "2025-11" and m.get("depth_index")]
+        depth_months = [m for m in monthly if m["month"] >= cfg.BASELINE_MONTH and m.get("depth_index")]
         if depth_months:
             xd = np.arange(len(depth_months))
             depths = [m["depth_index"] for m in depth_months]
@@ -160,7 +162,6 @@ def generate_all_charts(metrics: dict[str, Any], public: bool = False) -> dict[s
             )
             _, b64 = _save(fig, "jevons.png")  # keep filename for renderer compat
             charts["jevons"] = b64
-            charts["depth"] = b64
 
         # Depth-adjusted vs raw leverage
         fig, ax = plt.subplots(figsize=(9, 3.6))

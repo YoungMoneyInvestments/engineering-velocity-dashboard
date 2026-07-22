@@ -5,11 +5,21 @@ import json
 import re
 import subprocess
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from velocity import config as cfg
+
+
+def _ship_keyword_re() -> re.Pattern[str]:
+    # Word-start match so "partnership"/"ownership" don't fire "ship"; short
+    # keywords ("ci") additionally require a word end so "circuit" doesn't fire.
+    parts = [
+        rf"\b{re.escape(k)}\b" if len(k) <= 3 else rf"\b{re.escape(k)}"
+        for k in cfg.SHIP_KEYWORDS
+    ]
+    return re.compile("|".join(parts))
 
 
 def _tags(repo: Path) -> list[dict[str, str]]:
@@ -26,8 +36,9 @@ def _tags(repo: Path) -> list[dict[str, str]]:
             ],
             text=True,
             errors="replace",
+            timeout=120,
         )
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return []
     rows = []
     for line in out.splitlines():
@@ -50,6 +61,7 @@ def _migration_adds(repo: Path) -> list[dict[str, str]]:
                 str(repo),
                 "log",
                 f"--since={cfg.GIT_SINCE}",
+                *[f"--author={a}" for a in cfg.AUTHORS],
                 "--diff-filter=A",
                 "--name-only",
                 "--format=COMMIT\t%aI\t%h\t%s",
@@ -59,8 +71,9 @@ def _migration_adds(repo: Path) -> list[dict[str, str]]:
             ],
             text=True,
             errors="replace",
+            timeout=120,
         )
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return []
     rows = []
     cur: dict[str, Any] | None = None
@@ -93,44 +106,25 @@ def _major_feat_commits(repo: Path, limit_scan: int = 5000) -> list[dict[str, st
                 str(repo),
                 "log",
                 f"--since={cfg.GIT_SINCE}",
+                *[f"--author={a}" for a in cfg.AUTHORS],
                 "--format=%aI\t%h\t%s",
                 f"-n{limit_scan}",
             ],
             text=True,
             errors="replace",
+            timeout=120,
         )
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return []
     rows = []
-    keywords = (
-        "ship",
-        "release",
-        "launch",
-        "notar",
-        "stripe",
-        "oauth",
-        "package",
-        "modular",
-        "ci",
-        "workflow",
-        "patent",
-        "guardian",
-        "proposal",
-        "desktop",
-        "tauri",
-        "deploy",
-        "production",
-    )
+    kw = _ship_keyword_re()
     for line in out.splitlines():
         parts = line.split("\t", 2)
         if len(parts) < 3:
             continue
         iso, h, subj = parts
         low = subj.lower()
-        if not (
-            low.startswith(("feat", "feature", "release"))
-            or any(k in low for k in keywords)
-        ):
+        if not (low.startswith(("feat", "feature", "release")) or kw.search(low)):
             continue
         if len(subj) < 24:
             continue
@@ -207,8 +201,10 @@ def build_ledger() -> dict[str, Any]:
                 monthly_counts[mo]["major_feats"] += 1
 
     for ship in cfg.CURATED_SHIPS:
-        repo = ship["repo"]
-        date = ship["date"]
+        repo = str(ship.get("repo") or "")
+        date = str(ship.get("date") or "")[:10]
+        if not date:
+            continue
         entries.append(
             {
                 "kind": "curated_ship",
@@ -216,7 +212,7 @@ def build_ledger() -> dict[str, Any]:
                 "month": date[:7],
                 "repo": repo,
                 "public_repo": cfg.PUBLIC_ALIASES.get(repo, "Project"),
-                "title": ship["title"],
+                "title": str(ship.get("title") or "Ship event"),
                 "detail": ship.get("detail") or "",
                 "commit_ref": ship.get("commit_ref") or "",
             }
@@ -261,7 +257,7 @@ def build_ledger() -> dict[str, Any]:
     major = sorted(major, key=lambda e: e["date"])
 
     payload = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "entries": entries,
         "major_outcomes": major,
         "monthly_psi": monthly_psi,
@@ -278,23 +274,4 @@ def build_ledger() -> dict[str, Any]:
 
 
 def _is_major_title(title: str) -> bool:
-    low = title.lower()
-    needles = (
-        "ship",
-        "release",
-        "notar",
-        "stripe",
-        "oauth",
-        "package",
-        "ci ",
-        "workflow",
-        "tauri",
-        "desktop",
-        "proposal",
-        "guardian",
-        "deploy",
-        "production",
-        "modular",
-        "patent",
-    )
-    return any(n in low for n in needles)
+    return bool(_ship_keyword_re().search(title.lower()))

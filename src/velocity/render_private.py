@@ -27,9 +27,14 @@ def render_private(
             return ""
         return f'<img class="chart" alt="{key}" src="data:image/png;base64,{charts[key]}" />'
 
+    api_roi = human.get("api_eq_roi_multiple")
+    api_roi_txt = f"~{api_roi}×" if api_roi is not None else "n/a (no metered cost data)"
+    cash_roi = human.get("cash_roi_multiple")
+    cash_roi_txt = f"~{cash_roi}×" if cash_roi is not None else "n/a"
+
     rows = []
     for m in monthly:
-        if m["month"] < "2025-11":
+        if m["month"] < cfg.BASELINE_MONTH:
             continue
         gap = " ⚠" if m.get("cost_logging_gap") else ""
         rows.append(
@@ -52,7 +57,7 @@ def render_private(
 
     ledger_rows = []
     for e in ledger.get("major_outcomes") or []:
-        if e["date"] < "2025-11-01":
+        if e["date"] < f"{cfg.BASELINE_MONTH}-01":
             continue
         ledger_rows.append(
             "<tr>"
@@ -175,7 +180,7 @@ def render_private(
       NNM-based {human.get('fte_from_nnm')}.</p>
       <p class="prose"><strong>Assumptions:</strong> {html.escape(human.get('method',''))}</p>
       <p class="prose">Implied team monthly cost ~${human.get('implied_team_monthly_cost_usd',0):,.0f}.
-      API-eq ROI ~{human.get('api_eq_roi_multiple')}× · cash ROI ~{human.get('cash_roi_multiple')}×.</p>
+      API-eq ROI {api_roi_txt} · cash ROI {cash_roi_txt}.</p>
     </div>
     <div>
       <h2>Capability frontier vs Jevons</h2>

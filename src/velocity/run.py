@@ -64,13 +64,12 @@ def main(argv: list[str] | None = None) -> int:
     metrics = merge_psi_into_metrics(ledger)
 
     print("Rendering charts…")
-    charts_private = generate_all_charts(metrics, public=False)
-    charts_public = generate_all_charts(metrics, public=True)
+    charts = generate_all_charts(metrics)
 
     print("Writing private dashboard…")
-    private_path = render_private(metrics, ledger, charts_private)
+    private_path = render_private(metrics, ledger, charts)
     print("Writing public one-pager + evidence packet…")
-    public_paths = render_public(metrics, ledger, charts_public)
+    public_paths = render_public(metrics, ledger, charts)
 
     summary = {
         "private_dashboard": private_path,

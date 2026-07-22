@@ -12,19 +12,19 @@ def _stock_for_month(
     """Carry-forward last known snapshot per repo up to month."""
     out: dict[str, dict[str, int]] = {}
     for repo, snaps in series.items():
-        earlier = [m for m in snaps if m <= month]
+        earlier = sorted(m for m in snaps if m <= month)
         if earlier:
             out[repo] = snaps[earlier[-1]]
     return out
 
 
 def depth_components(snap: dict[str, int]) -> dict[str, float]:
-    py = int(snap.get("py") or 0)
-    ts = int(snap.get("ts_tsx") or 0)
-    tests = int(snap.get("tests") or 0)
-    workflows = int(snap.get("workflows") or 0)
-    docs = int(snap.get("docs") or 0)
-    total = int(snap.get("total_files") or 0)
+    py = max(0, int(snap.get("py") or 0))
+    ts = max(0, int(snap.get("ts_tsx") or 0))
+    tests = max(0, int(snap.get("tests") or 0))
+    workflows = max(0, int(snap.get("workflows") or 0))
+    docs = max(0, int(snap.get("docs") or 0))
+    total = max(0, int(snap.get("total_files") or 0))
     density = tests / max(py, 1)
     fullstack = 1.0 if py > 0 and ts > 0 else 0.0
     # Log dampens raw file inflation; weights favor tests + CI (production depth).
@@ -54,7 +54,8 @@ def depth_components(snap: dict[str, int]) -> dict[str, float]:
 def build_depth_series(
     architecture: dict[str, Any],
     monthly_repo_counts: dict[str, int] | None = None,
-    baseline_month: str = "2025-11",
+    *,
+    baseline_month: str,
 ) -> dict[str, Any]:
     """
     Project Depth Index (PDI): stock complexity of systems, not MoM churn.
@@ -80,15 +81,22 @@ def build_depth_series(
     baseline_scores = {
         repo: depth_components(snap)["raw_score"] for repo, snap in baseline_stocks.items()
     }
-    baseline_portfolio = sum(baseline_scores.values()) or 1.0
+    # Repos that appear after the baseline month enter the index at their own
+    # first-seen score — adding a repo to config must not inflate PDI by itself.
+    first_scores = {
+        repo: depth_components(snaps[min(snaps)])["raw_score"]
+        for repo, snaps in series.items()
+        if snaps
+    }
 
     for month in months:
         stocks = _stock_for_month(series, month)
         repo_rows = []
         port_raw = 0.0
+        port_base = 0.0
         for repo, snap in stocks.items():
             comp = depth_components(snap)
-            base = baseline_scores.get(repo) or comp["raw_score"] or 1.0
+            base = baseline_scores.get(repo) or first_scores.get(repo) or comp["raw_score"] or 1.0
             indexed = comp["raw_score"] / base
             row = {
                 "month": month,
@@ -99,11 +107,12 @@ def build_depth_series(
             repo_rows.append(row)
             by_repo.setdefault(repo, []).append(row)
             port_raw += comp["raw_score"]
+            port_base += base
 
         breadth = float((monthly_repo_counts or {}).get(month) or len(stocks))
         # Slight portfolio bonus for operating more systems in parallel.
         breadth_factor = 1.0 + 0.04 * max(0.0, breadth - 1.0)
-        pdi = (port_raw / baseline_portfolio) * breadth_factor
+        pdi = (port_raw / (port_base or 1.0)) * breadth_factor
 
         portfolio.append(
             {
@@ -131,18 +140,21 @@ def build_depth_series(
     return {
         "baseline_month": baseline_month,
         "definition": (
-            "PDI aggregates log-scaled py/ts/tests/docs + CI workflows + test density "
-            "+ fullstack bonus across core systems, indexed to baseline month (=1.0). "
+            "PDI aggregates log-scaled py/ts/tests/docs/total-files + CI workflows "
+            "+ test density + fullstack bonus across core systems, indexed to the "
+            "baseline month, with a small multi-repo breadth bonus (baseline may "
+            "read slightly above 1.0 when it spans multiple repos). "
             "Measures depth/stock complexity, not commit volume."
         ),
         "by_repo": by_repo,
         "portfolio": portfolio,
         "summary": {
-            "baseline_depth_index": 1.0,
+            "baseline_month": baseline_month,
+            "baseline_depth_index": base["depth_index"],
             "latest_month": latest["month"] if latest else None,
             "latest_depth_index": latest["depth_index"] if latest else None,
             "depth_multiple_vs_baseline": round(
-                (latest["depth_index"] / base["depth_index"]) if latest else 0, 2
+                (latest["depth_index"] / (base["depth_index"] or 1.0)) if latest else 0, 2
             ),
             "baseline_tests": base.get("tests"),
             "latest_tests": latest.get("tests") if latest else None,

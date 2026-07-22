@@ -9,8 +9,42 @@ git_since: "2025-07-01"
 codeburn_period: "all"   # passed to: codeburn report -p <period>
 baseline_month: "2025-11"  # Project Depth Index = 1.0 at this month
 
-# Optional: override cash subscription assumption used in FTE/ROI model
+# Optional: only count commits by these authors (passed to git log --author;
+# applies to commit-derived metrics: FP, velocity, ledger/PSI scans). Depth (PDI)
+# and NNM measure repo file stock and are inherently author-agnostic.
+# Strongly recommended on shared repos.
+# authors:
+#   - you@example.com
+
+# Optional: publish raw (title-replaced) commit subjects in the PUBLIC one-pager
+# ledger. Default false — commit subjects often leak client/product names, so
+# by default only curated_ships titles and generic labels are published.
+# publish_commit_subjects: false
+
+# Optional: override FTE/ROI model assumptions (defaults shown)
 # cash_subscription_usd_month: 1250
+# senior_fully_loaded_usd_year: 200000
+# senior_meaningful_fp_per_month: 80
+# senior_commits_per_month: 120
+# senior_nnm_per_month: 40
+# senior_eng_hours_per_month: 140
+
+# Optional: commit-subject vocabulary that marks "production ship" events.
+# Defaults are one operator's stack — tune to your domain.
+# ship_keywords: [ship, release, launch, deploy, production, ci, workflow, package]
+
+# Optional: months are flagged "cost logging gap" (leverage ratios suppressed)
+# when API-eq cost < $A while commits > B. Tune to your volume.
+# cost_gap_rules: [[100, 400], [200, 2000]]
+
+# Optional: minimum billable tokens/month before per-token ratios are shown.
+# min_tokens_for_ratio: 1000000
+
+# Optional: Effectiveness Index tuning (disclose when publishing scores).
+# effectiveness:
+#   window: 3
+#   weights: {depth_growth: 0.35, leverage: 0.30, shipping: 0.20, consistency: 0.15}
+#   refs: {pdi_ref: 16.0, dcos_per_k_ref: 8000.0, cos_ref: 1200.0}
 
 repos:
   # id: local git checkout path

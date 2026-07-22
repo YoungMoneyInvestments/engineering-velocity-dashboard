@@ -14,7 +14,7 @@ This repository is the reference implementation of a scorecard for **AI-native e
 ```bash
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-npm i -g codeburn   # optional; enables AI cost/token metrics
+npm i -g codeburn   # optional; enables AI cost/token metrics (pipeline degrades gracefully without it)
 
 cp config.example.yaml config.yaml
 # edit config.yaml → point repos at your local git checkouts
@@ -46,7 +46,7 @@ Outputs:
 | **Effectiveness Index** | Transparent 0–100 blend for period comparison |
 | **Human-equivalent** | FTE-senior model with printed assumptions |
 
-Full definitions: **[METHODOLOGY.md](./METHODOLOGY.md)**
+Full definitions: **[METHODOLOGY.md](./docs/METHODOLOGY.md)**
 
 ---
 

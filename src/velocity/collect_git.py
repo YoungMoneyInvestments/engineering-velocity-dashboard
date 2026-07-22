@@ -4,28 +4,36 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from velocity import config as cfg
 
 
+# Imperative verbs that open a feat/test/docs subject, in any tense.
+_VERB = r"(add(s|ed)?|implement(s|ed)?|creat(e|es|ed))"
+
+
 def classify(subject: str) -> str:
     m = (subject or "").lower().strip()
-    if m.startswith(("feat", "feature")) or re.match(r"^(add|implement|create)\b", m):
-        return "feat"
-    if m.startswith(("fix", "bug", "hotfix")) or re.search(r"\bfix(es|ed)?\b", m[:50]):
-        return "fix"
-    if "refactor" in m[:60]:
-        return "refactor"
-    if m.startswith("test") or re.search(r"\b(tests?|pytest|coverage)\b", m[:60]):
-        return "test"
-    if m.startswith(("docs", "doc:", "readme")):
-        return "docs"
-    if m.startswith(("chore", "ci", "build", "release", "bump", "merge")):
+    # Order matters: specific categories before the generic feat-verb catch-all.
+    if m.startswith(("revert", "style", "chore", "ci", "build:", "release", "bump", "merge")):
         return "chore"
+    if m.startswith(("docs", "doc:", "readme")) or re.match(
+        rf"^{_VERB}\b[^,;]*\b(docs?|documentation|readme|changelog)\b", m
+    ):
+        return "docs"
+    if "refactor" in m[:60] or m.startswith(("perf", "clean")):
+        return "refactor"
+    if re.match(r"^test(s|ing)?\b", m) or re.match(rf"^{_VERB}\b[^,;]*\btests?\b", m):
+        return "test"
+    if re.match(r"^(fix|bug|hotfix|security)\b", m) or re.search(r"\bfix(es|ed)?\b", m[:50]):
+        return "fix"
+    if m.startswith(("feat", "feature")) or re.match(rf"^{_VERB}\b", m):
+        return "feat"
     return "other"
 
 
@@ -37,6 +45,7 @@ def _git_log(repo: Path) -> str:
             str(repo),
             "log",
             f"--since={cfg.GIT_SINCE}",
+            *[f"--author={a}" for a in cfg.AUTHORS],
             "--shortstat",
             "--format=COMMIT\t%aI\t%an\t%s",
         ],
@@ -63,9 +72,6 @@ def collect_commits() -> dict[str, Any]:
             "other": 0,
         }
     )
-    by_repo_day: dict[str, dict[str, dict[str, int]]] = defaultdict(
-        lambda: defaultdict(lambda: {"commits": 0, "added": 0, "deleted": 0})
-    )
     core_daily: dict[str, dict[str, Any]] = defaultdict(
         lambda: {
             "commits": 0,
@@ -85,17 +91,18 @@ def collect_commits() -> dict[str, Any]:
     for name, path in cfg.REPOS.items():
         if not (path / ".git").exists():
             continue
-        scanned.append(name)
         try:
             out = _git_log(path)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+            print(f"WARNING: git log failed for '{name}': {exc}", file=sys.stderr)
             continue
+        scanned.append(name)
 
         cur: dict[str, Any] | None = None
         for line in out.splitlines():
             if line.startswith("COMMIT\t"):
                 if cur:
-                    _flush(daily, by_repo_day, core_daily, name, cur)
+                    _flush(daily, core_daily, name, cur)
                 parts = line.split("\t", 3)
                 if len(parts) < 4:
                     cur = None
@@ -128,7 +135,7 @@ def collect_commits() -> dict[str, Any]:
             if md:
                 cur["deleted"] = int(md.group(1))
         if cur:
-            _flush(daily, by_repo_day, core_daily, name, cur)
+            _flush(daily, core_daily, name, cur)
 
     daily_out = []
     for day in sorted(daily):
@@ -155,15 +162,12 @@ def collect_commits() -> dict[str, Any]:
         )
 
     payload = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "since": cfg.GIT_SINCE,
+        "authors_filter": list(cfg.AUTHORS),
         "repos_scanned": scanned,
         "core_repos": list(cfg.CORE_REPOS),
         "daily": daily_out,
-        "by_repo_day": {
-            repo: {day: vals for day, vals in days.items()}
-            for repo, days in by_repo_day.items()
-        },
         "core_daily": {day: dict(vals) for day, vals in sorted(core_daily.items())},
     }
     cfg.DATA_RAW.mkdir(parents=True, exist_ok=True)
@@ -173,7 +177,7 @@ def collect_commits() -> dict[str, Any]:
     return payload
 
 
-def _flush(daily, by_repo_day, core_daily, name: str, cur: dict[str, Any]) -> None:
+def _flush(daily, core_daily, name: str, cur: dict[str, Any]) -> None:
     day = cur["day"]
     d = daily[day]
     d["commits"] += 1
@@ -182,11 +186,6 @@ def _flush(daily, by_repo_day, core_daily, name: str, cur: dict[str, Any]) -> No
     d["files"] += cur["files"]
     d["repos"].add(name)
     d[cur["cat"]] += 1
-
-    rd = by_repo_day[name][day]
-    rd["commits"] += 1
-    rd["added"] += cur["added"]
-    rd["deleted"] += cur["deleted"]
 
     if name in cfg.CORE_REPOS:
         c = core_daily[day]
@@ -203,4 +202,4 @@ def _json_default(obj: Any) -> Any:
 
 
 def feature_points_for_counts(counts: dict[str, int]) -> float:
-    return sum(counts.get(k, 0) * w for k, w in cfg.FP_WEIGHTS.items())
+    return sum(float(counts.get(k) or 0) * w for k, w in cfg.FP_WEIGHTS.items())

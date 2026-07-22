@@ -29,24 +29,37 @@ counts more than the same commit pattern on a shallow prototype.
 """.strip()
 
 
+def _fmt(x: Any) -> Any:
+    """Display placeholder only for missing data — 0.0 is data."""
+    return "—" if x is None else x
+
+
 def render_public(
     metrics: dict[str, Any],
     ledger: dict[str, Any],
     charts: dict[str, str],
 ) -> dict[str, str]:
     human = metrics["human_equivalent"]
-    monthly = [m for m in metrics["monthly"] if m["month"] >= "2025-11"]
+    monthly = [m for m in metrics["monthly"] if m["month"] >= cfg.BASELINE_MONTH]
     reliable = [m for m in monthly if m.get("cos_per_k_usd") is not None]
     depth = metrics.get("depth") or {}
     depth_sum = depth.get("summary") or {}
     ei = metrics.get("effectiveness_index") or {}
 
-    # Anonymize ledger
+    # Anonymize ledger. Raw commit subjects can leak client/product names, so
+    # they are published only with an explicit publish_commit_subjects opt-in;
+    # curated_ships (operator-authored) always publish their titles.
     public_ledger = []
     for e in ledger.get("major_outcomes") or []:
-        if e["date"] < "2026-01-01":
+        if e["date"] < f"{cfg.BASELINE_MONTH}-01":
             continue
-        title = _anonymize_title(e["title"])
+        if e["kind"] == "curated_ship" or cfg.PUBLISH_COMMIT_SUBJECTS:
+            title = _anonymize_title(e["title"])
+        else:
+            title = {
+                "release_tag": "Version release",
+                "schema_migration": "Schema migration",
+            }.get(e["kind"], "Major feature shipped")
         public_ledger.append(
             {
                 "date": e["date"][:7],  # month precision for privacy
@@ -243,11 +256,11 @@ def render_public(
       <b>{ei.get('score', '—')}</b>
       <span>{', '.join(ei.get('window_months') or [])} · weights disclosed in methodology</span></div>
     <div class="stat"><span>Project depth vs baseline</span>
-      <b>{depth_sum.get('latest_depth_index', '—')}×</b>
-      <span>{depth_sum.get('depth_multiple_vs_baseline')}× deeper · {depth_sum.get('baseline_month')}→{depth_sum.get('latest_month')}</span></div>
+      <b>{_fmt(depth_sum.get('latest_depth_index'))}×</b>
+      <span>{_fmt(depth_sum.get('depth_multiple_vs_baseline'))}× deeper · {_fmt(depth_sum.get('baseline_month'))}→{_fmt(depth_sum.get('latest_month'))}</span></div>
     <div class="stat"><span>Human-equivalent (model)</span>
-      <b>{human.get('fte_blended')} FTE</b>
-      <span>Range {human.get('range_low')}–{human.get('range_high')} · depth-adj peak {_peak(reliable, 'dcos_per_k_usd')} DCOS/$1k</span></div>
+      <b>{_fmt(human.get('fte_blended'))} FTE</b>
+      <span>Range {_fmt(human.get('range_low'))}–{_fmt(human.get('range_high'))} · depth-adj peak {_peak(reliable, 'dcos_per_k_usd')} DCOS/$1k</span></div>
   </div>
 
   <div class="panel">
@@ -331,23 +344,33 @@ def _peak(rows: list[dict], key: str) -> str:
 
 def _headlines(reliable: list[dict], human: dict, depth_sum: dict, ei: dict | None = None) -> list[str]:
     ei = ei or {}
-    out = [
-        f"AI-Native Engineering Scorecard methodology v{ei.get('methodology_version', '0.1')}.",
-        f"Effectiveness Index: {ei.get('score')} / 100 "
-        f"({', '.join(ei.get('window_months') or [])}).",
-        f"Project Depth Index {depth_sum.get('latest_depth_index')}× vs baseline "
-        f"{depth_sum.get('baseline_month')} ({depth_sum.get('depth_multiple_vs_baseline')}× deeper systems).",
-        f"Last-quarter blended human-equivalent: {human.get('fte_blended')} senior FTE "
-        f"(range {human.get('range_low')}–{human.get('range_high')}).",
-        "Primary framing: capability-frontier expansion; classic Jevons is secondary.",
-    ]
+    out = [f"AI-Native Engineering Scorecard methodology v{ei.get('methodology_version', '0.1')}."]
+    if ei.get("score") is not None:
+        out.append(
+            f"Effectiveness Index: {ei['score']} / 100 "
+            f"({', '.join(ei.get('window_months') or [])})."
+        )
+    if depth_sum.get("latest_depth_index") is not None:
+        out.append(
+            f"Project Depth Index {depth_sum['latest_depth_index']}× vs baseline "
+            f"{_fmt(depth_sum.get('baseline_month'))} "
+            f"({_fmt(depth_sum.get('depth_multiple_vs_baseline'))}× deeper systems)."
+        )
+    if human.get("fte_blended") is not None:
+        out.append(
+            f"Last-quarter blended human-equivalent: {human['fte_blended']} senior FTE "
+            f"(range {_fmt(human.get('range_low'))}–{_fmt(human.get('range_high'))})."
+        )
+    out.append("Primary framing: capability-frontier expansion; classic Jevons is secondary.")
     if len(reliable) >= 2:
         peak = max(reliable, key=lambda r: r.get("dcos_per_k_usd") or r.get("cos_per_k_usd") or 0)
-        out.append(
-            f"Peak depth-adjusted leverage {peak['month']}: "
-            f"{peak.get('dcos_per_k_usd')} DCOS per $1k "
-            f"(raw COS/$1k {peak.get('cos_per_k_usd')})."
-        )
+        peak_val = peak.get("dcos_per_k_usd")
+        if peak_val is not None:
+            out.append(
+                f"Peak depth-adjusted leverage {peak['month']}: "
+                f"{peak_val} DCOS per $1k "
+                f"(raw COS/$1k {peak.get('cos_per_k_usd')})."
+            )
         for a, b in zip(reliable, reliable[1:]):
             if b["ai_cost_api_eq"] > a["ai_cost_api_eq"] and (b.get("cos_per_k_usd") or 0) > (
                 a.get("cos_per_k_usd") or 0

@@ -4,16 +4,38 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from datetime import datetime
+import sys
+from datetime import datetime, timezone
 from typing import Any
 
 from velocity import config as cfg
 
 
+def empty_payload() -> dict[str, Any]:
+    """Written when codeburn is unavailable — AI metrics render as absent, not crash."""
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "billable_tokens_total": 0,
+        "monthly": {},
+        "overview": {},
+        "models": [],
+        "activities": [],
+        "daily": [],
+    }
+
+
 def collect_codeburn() -> dict[str, Any]:
     binary = shutil.which("codeburn")
     if not binary:
-        raise RuntimeError("codeburn not found on PATH; install with: npm i -g codeburn")
+        print(
+            "WARNING: codeburn not on PATH (npm i -g codeburn) — AI cost/token "
+            "metrics will be empty.",
+            file=sys.stderr,
+        )
+        out = empty_payload()
+        cfg.DATA_RAW.mkdir(parents=True, exist_ok=True)
+        (cfg.DATA_RAW / "codeburn.json").write_text(json.dumps(out, indent=2))
+        return out
 
     proc = subprocess.run(
         [binary, "report", "-p", cfg.CODEBURN_PERIOD, "--format", "json"],
@@ -33,7 +55,9 @@ def collect_codeburn() -> dict[str, Any]:
 
     monthly: dict[str, dict[str, Any]] = {}
     for row in payload.get("daily") or []:
-        mo = str(row["date"])[:7]
+        mo = str(row.get("date") or "")[:7]
+        if not mo:
+            continue
         bucket = monthly.setdefault(
             mo,
             {
@@ -65,7 +89,7 @@ def collect_codeburn() -> dict[str, Any]:
             bucket["oneshot_pct"] = None
 
     out = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
         "period": payload.get("period"),
         "period_key": payload.get("periodKey"),
         "overview": overview,
