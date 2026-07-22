@@ -169,7 +169,7 @@ Public exports anonymize titles/labels. **Do not use LOC as the ship proof.**
 1. Copy `config.example.yaml` → `config.yaml`.  
 2. Point `repos` at your checkouts; set `core_repos` + `architecture_repos`.  
 3. Set `baseline_month` to an early AI-heavy month in your history.  
-4. Run `PYTHONPATH=src python -m velocity.run` (or `scripts/refresh.sh`).  
+4. Run `velocity` (after `pip install -e .`), or `scripts/refresh.sh` from a source checkout.  
 5. Share **public** one-pager + evidence packet; keep private dashboard local.  
 6. If you publish scores, cite **Methodology v0.1** (or your fork version) and your EI weights.
 

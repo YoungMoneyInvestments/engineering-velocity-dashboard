@@ -24,29 +24,8 @@ def empty_payload() -> dict[str, Any]:
     }
 
 
-def collect_codeburn() -> dict[str, Any]:
-    binary = shutil.which("codeburn")
-    if not binary:
-        print(
-            "WARNING: codeburn not on PATH (npm i -g codeburn) — AI cost/token "
-            "metrics will be empty.",
-            file=sys.stderr,
-        )
-        out = empty_payload()
-        cfg.DATA_RAW.mkdir(parents=True, exist_ok=True)
-        (cfg.DATA_RAW / "codeburn.json").write_text(json.dumps(out, indent=2))
-        return out
-
-    proc = subprocess.run(
-        [binary, "report", "-p", cfg.CODEBURN_PERIOD, "--format", "json"],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"codeburn failed: {proc.stderr[:500]}")
-
-    payload = json.loads(proc.stdout)
+def summarize_codeburn(payload: dict[str, Any]) -> dict[str, Any]:
+    """Pure transform of a codeburn JSON report into monthly buckets."""
     overview = payload.get("overview") or {}
     tokens = overview.get("tokens") or {}
     billable = int(tokens.get("input", 0)) + int(tokens.get("output", 0)) + int(
@@ -88,7 +67,7 @@ def collect_codeburn() -> dict[str, Any]:
         else:
             bucket["oneshot_pct"] = None
 
-    out = {
+    return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "period": payload.get("period"),
         "period_key": payload.get("periodKey"),
@@ -100,6 +79,31 @@ def collect_codeburn() -> dict[str, Any]:
         "activities": payload.get("activities") or [],
         "daily": payload.get("daily") or [],
     }
+
+
+def collect_codeburn() -> dict[str, Any]:
+    binary = shutil.which("codeburn")
+    if not binary:
+        print(
+            "WARNING: codeburn not on PATH (npm i -g codeburn) — AI cost/token "
+            "metrics will be empty.",
+            file=sys.stderr,
+        )
+        out = empty_payload()
+        cfg.DATA_RAW.mkdir(parents=True, exist_ok=True)
+        (cfg.DATA_RAW / "codeburn.json").write_text(json.dumps(out, indent=2))
+        return out
+
+    proc = subprocess.run(
+        [binary, "report", "-p", cfg.CODEBURN_PERIOD, "--format", "json"],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"codeburn failed: {proc.stderr[:500]}")
+
+    out = summarize_codeburn(json.loads(proc.stdout))
     cfg.DATA_RAW.mkdir(parents=True, exist_ok=True)
     (cfg.DATA_RAW / "codeburn.json").write_text(json.dumps(out, indent=2))
     (cfg.DATA_RAW / "codeburn_full.json").write_text(proc.stdout)

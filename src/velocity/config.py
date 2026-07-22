@@ -9,12 +9,25 @@ from typing import Any
 
 import yaml
 
+# Workspace root = the directory holding config.yaml (set by load_config).
+# Falls back to the source checkout for the PYTHONPATH=src workflow; a
+# pip-installed console script must never write into site-packages.
 ROOT = Path(__file__).resolve().parents[2]
 DATA_RAW = ROOT / "data" / "raw"
 DATA_PROCESSED = ROOT / "data" / "processed"
 OUT_PRIVATE = ROOT / "output" / "private"
 OUT_PUBLIC = ROOT / "output" / "public"
 OUT_CHARTS = ROOT / "output" / "charts"
+
+
+def _set_workspace(root: Path) -> None:
+    global ROOT, DATA_RAW, DATA_PROCESSED, OUT_PRIVATE, OUT_PUBLIC, OUT_CHARTS
+    ROOT = root
+    DATA_RAW = root / "data" / "raw"
+    DATA_PROCESSED = root / "data" / "processed"
+    OUT_PRIVATE = root / "output" / "private"
+    OUT_PUBLIC = root / "output" / "public"
+    OUT_CHARTS = root / "output" / "charts"
 
 FP_WEIGHTS = {
     "feat": 1.0,
@@ -96,13 +109,17 @@ def load_config(path: Path | None = None) -> Path:
         candidates.append(Path(path))
     if env:
         candidates.append(Path(env))
-    candidates.append(ROOT / "config.yaml")
+    candidates.extend([Path.cwd() / "config.yaml", ROOT / "config.yaml"])
 
     cfg_path = next((p for p in candidates if p.is_file()), None)
     if cfg_path is None:
         raise FileNotFoundError(
             "No config found. Copy config.example.yaml → config.yaml and edit repo paths."
         )
+
+    cfg_path = cfg_path.resolve()
+    # All artifacts (data/, output/) live beside the config file.
+    _set_workspace(cfg_path.parent)
 
     raw = yaml.safe_load(cfg_path.read_text()) or {}
     base = cfg_path.parent

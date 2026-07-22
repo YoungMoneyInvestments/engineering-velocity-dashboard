@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "velocity-scorecard"
+version = "0.1.0"
+description = "AI-Native Engineering Scorecard — shipping rate, system depth, and AI leverage from your own git history"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+velocity = "velocity.run:main"
+
+[project.urls]
+Repository = "https://github.com/YoungMoneyInvestments/engineering-velocity-dashboard"
+
+[tool.setuptools.packages.find]
+where = ["src"]

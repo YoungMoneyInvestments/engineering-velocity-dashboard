@@ -13,15 +13,18 @@ This repository is the reference implementation of a scorecard for **AI-native e
 
 ```bash
 python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+pip install -e .
 npm i -g codeburn   # optional; enables AI cost/token metrics (pipeline degrades gracefully without it)
 
 cp config.example.yaml config.yaml
 # edit config.yaml → point repos at your local git checkouts
 
-export PYTHONPATH=src
-python -m velocity.run
+velocity
 ```
+
+`velocity` finds `config.yaml` in the current directory (or `--config` / `VELOCITY_CONFIG`)
+and writes `data/` and `output/` beside it. The old `PYTHONPATH=src python -m velocity.run`
+invocation still works from a source checkout.
 
 Outputs:
 

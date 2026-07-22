@@ -118,3 +118,26 @@ def test_days_in_month():
 def test_effective_days_partial_month():
     assert effective_days_in_month("2026-07", today=date(2026, 7, 10)) == 10
     assert effective_days_in_month("2026-06", today=date(2026, 7, 10)) == 30
+
+
+# --- codeburn parse (pure) ---
+def test_summarize_codeburn():
+    from velocity.collect_ai import summarize_codeburn
+
+    payload = {
+        "period": "all",
+        "overview": {"tokens": {"input": 600, "output": 300, "cacheWrite": 100, "cacheRead": 9000}},
+        "daily": [
+            {"date": "2026-01-05", "cost": 30.0, "calls": 10, "turns": 5, "editTurns": 4, "oneShotTurns": 3},
+            {"date": "2026-02-01", "cost": 10.0, "calls": 2, "turns": 1, "editTurns": 0, "oneShotTurns": 0},
+            {"cost": 99.0},  # malformed row: no date → skipped
+        ],
+    }
+    out = summarize_codeburn(payload)
+    assert out["billable_tokens_total"] == 1000  # cacheRead excluded
+    jan = out["monthly"]["2026-01"]
+    assert jan["cost"] == 30.0
+    assert jan["tokens_billable"] == 750  # 30/40 cost share of 1000
+    assert jan["oneshot_pct"] == 75.0
+    assert out["monthly"]["2026-02"]["oneshot_pct"] is None
+    assert len(out["monthly"]) == 2

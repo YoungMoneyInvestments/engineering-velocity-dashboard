@@ -6,8 +6,10 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+# Support `python src/velocity/run.py` from a source checkout; no-op when installed.
+_src = Path(__file__).resolve().parents[1]
+if (_src / "velocity").is_dir() and str(_src) not in sys.path:
+    sys.path.insert(0, str(_src))
 
 from velocity import config as cfg  # noqa: E402
 from velocity.charts import generate_all_charts  # noqa: E402
