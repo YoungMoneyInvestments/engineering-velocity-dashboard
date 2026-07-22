@@ -1,0 +1,19 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.scratch/
+.DS_Store
+
+# Local operator config + generated artifacts (may contain private paths/metrics)
+config.yaml
+data/
+output/
+*.png
+
+# Editor / env
+.env
+.env.*
+.idea/
+.vscode/

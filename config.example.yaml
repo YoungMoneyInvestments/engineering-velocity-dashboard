@@ -1,0 +1,50 @@
+# Engineering Velocity Dashboard
+#
+# Copy to config.yaml and edit. Never commit config.yaml (gitignored).
+#
+# Paths may be absolute or relative to this config file's directory.
+
+git_since: "2025-07-01"
+codeburn_period: "all"   # passed to: codeburn report -p <period>
+baseline_month: "2025-11"  # Project Depth Index = 1.0 at this month
+
+# Optional: override cash subscription assumption used in FTE/ROI model
+# cash_subscription_usd_month: 1250
+
+repos:
+  # id: local git checkout path
+  example-api: ../example-api
+  example-web: ../example-web
+  example-infra: ../example-infra
+
+# Subset used for Feature Points (cleaner product core). Must be keys of repos.
+core_repos:
+  - example-api
+  - example-web
+
+# Subset used for architecture / depth snapshots. Must be keys of repos.
+architecture_repos:
+  - example-api
+  - example-web
+  - example-infra
+
+# Public one-pager labels (never print real paths).
+public_aliases:
+  example-api: Platform A
+  example-web: Product B
+  example-infra: Infra C
+
+# Optional string replacements applied to public ledger titles.
+public_title_replacements:
+  example-api: platform
+  example-web: product
+  ExampleAPI: Platform
+  ExampleWeb: Product
+
+# Optional curated ship events (no secrets). Leave empty if unused.
+curated_ships: []
+  # - date: "2026-03-08"
+  #   repo: example-api
+  #   title: Modular package decomposition
+  #   detail: Split monolith into packages
+  #   commit_ref: packages/
